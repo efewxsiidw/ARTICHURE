@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Bölümlü Oyun - Yaratıklı</title>
+  <style>
+    :root{--bg:#0f172a;--card:#0b1220;--accent:#06b6d4;--muted:#94a3b8;--danger:#ef4444;--success:#22c55e}
+    html,body{height:100%;margin:0;font-family:Inter,system-ui,Arial;background:linear-gradient(180deg,#020617,#071029);color:#e6eef6}
+    .wrap{max-width:980px;margin:28px auto;padding:20px;background:linear-gradient(180deg,rgba(255,255,255,0.02),rgba(255,255,255,0.01));border-radius:12px;box-shadow:0 6px 30px rgba(2,6,23,.6)}
+    h1{margin:0 0 14px;font-weight:600}
+    .card{background:var(--card);padding:14px;border-radius:10px;margin-bottom:18px;position:relative}
+    #gameArea{display:flex;flex-direction:column;gap:8px;position:relative}
+    canvas{background:#071223;border-radius:8px;display:block;margin:auto}
+    footer{margin-top:12px;font-size:13px;color:var(--muted)}
+    button{margin-top:10px;padding:8px 12px;border-radius:8px;border:0;background:var(--accent);color:#001;cursor:pointer;font-weight:600}
+    .muted{color:var(--muted);font-size:13px}
+    #gameOverCard,#levelClearCard{
+      display:none;
+      position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);
+      background:var(--danger);padding:24px 32px;border-radius:14px;color:#fff;font-size:22px;font-weight:600;box-shadow:0 8px 40px rgba(0,0,0,.6);
+      text-align:center;
+    }
+    #levelClearCard{background:var(--success)}
+    #retryBtn,#nextLevelBtn{margin-top:16px;background:#fff;color:#000}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>Bölümlü Oyun (Yaratıklı)</h1>
+
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <h3>Oyun</h3>
+        <button id="downloadBtn">Oyunu İndir (.html)</button>
+      </div>
+      <div id="gameArea">
+        <canvas id="game" width="640" height="360"></canvas>
+        <div id="hud" class="muted"></div>
+        <div id="gameOverCard">
+          YENİLDİN!
+          <br>
+          <button id="retryBtn">Tekrar Başla</button>
+        </div>
+        <div id="levelClearCard">
+          Bölümü Geçtin!
+          <br>
+          <button id="nextLevelBtn">Diğer Bölüme Geç</button>
+        </div>
+      </div>
+      <footer>
+        Kontroller: Yön tuşları ile hareket. Amaç: altın toplamak, yaratığa yakalanmamak ve bölümleri geçmek.
+      </footer>
+    </div>
+  </div>
+
+  <script>
+    const canvas=document.getElementById('game');
+    const ctx=canvas.getContext('2d');
+    let running=false,lastTime=0;
+    let currentLevel=1;
+
+    const state={
+      player:{x:50,y:150,w:24,h:24,dx:0,dy:0,speed:160},
+      coins:[],score:0,time:60,
+      monster:{x:500,y:200,w:26,h:26,speed:90},
+      target:10
+    };
+
+    function spawnCoin(){state.coins.push({x:Math.random()*(canvas.width-20)+10,y:Math.random()*(canvas.height-20)+10,r:8});}
+    function resetGame(){
+      state.player.x=50;state.player.y=150;state.coins=[];state.score=0;state.time=60;
+      state.monster.x=500;state.monster.y=200;
+      for(let i=0;i<6;i++)spawnCoin();
+      hideGameOver(); hideLevelClear();
+      if(currentLevel===1){state.target=10;state.monster.speed=90;}
+      if(currentLevel===2){state.target=20;state.monster.speed=140;}
+    }
+
+    function update(dt){
+      const p=state.player; p.x+=p.dx*p.speed*dt; p.y+=p.dy*p.speed*dt;
+      p.x=Math.max(0,Math.min(canvas.width-p.w,p.x));
+      p.y=Math.max(0,Math.min(canvas.height-p.h,p.y));
+
+      // coin collision
+      for(let i=state.coins.length-1;i>=0;i--){
+        const c=state.coins[i];
+        if(c.x>p.x&&c.x<p.x+p.w&&c.y>p.y&&c.y<p.y+p.h){
+          state.coins.splice(i,1);state.score++;state.time+=3;spawnCoin();
+          if(state.score>=state.target){
+            stopGame(false,true);
+            return; // hedefe ulaşınca güncellemeyi durdur
+          }
+        }
+      }
+
+      // monster AI: takip
+      const m=state.monster;
+      const dx=p.x-m.x; const dy=p.y-m.y; const len=Math.hypot(dx,dy);
+      if(len>1){m.x+=dx/len*m.speed*dt; m.y+=dy/len*m.speed*dt;}
+
+      // monster collision
+      if(m.x < p.x+p.w && m.x+m.w > p.x && m.y < p.y+p.h && m.y+m.h > p.y){stopGame(true,false);}
+
+      state.time-=dt; if(state.time<=0){stopGame(true,false)}
+    }
+
+    function draw(){
+      ctx.clearRect(0,0,canvas.width,canvas.height);
+      ctx.fillStyle='rgba(255,255,255,0.02)';
+      for(let x=0;x<canvas.width;x+=32)ctx.fillRect(x,0,1,canvas.height);
+      for(let y=0;y<canvas.height;y+=32)ctx.fillRect(0,y,canvas.width,1);
+      // player
+      ctx.fillStyle='#06b6d4'; const p=state.player; ctx.fillRect(p.x,p.y,p.w,p.h);
+      // coins
+      ctx.fillStyle='#fbbf24'; state.coins.forEach(c=>{ctx.beginPath();ctx.arc(c.x,c.y,c.r,0,Math.PI*2);ctx.fill();});
+      // monster
+      ctx.fillStyle='#ef4444'; const m=state.monster; ctx.fillRect(m.x,m.y,m.w,m.h);
+      document.getElementById('hud').textContent=`Puan: ${state.score}/${state.target} | Süre: ${Math.max(0,Math.floor(state.time))}s | Bölüm: ${currentLevel}`;
+    }
+
+    function loop(ts){if(!running) return; const dt=(ts-lastTime)/1000; lastTime=ts; update(dt); draw(); requestAnimationFrame(loop);}
+
+    const keys={};
+    window.addEventListener('keydown',e=>{keys[e.key]=true;refreshPlayerDir()});
+    window.addEventListener('keyup',e=>{keys[e.key]=false;refreshPlayerDir()});
+    function refreshPlayerDir(){const p=state.player; p.dx=0;p.dy=0; if(keys['ArrowLeft']||keys['a'])p.dx=-1; if(keys['ArrowRight']||keys['d'])p.dx=1; if(keys['ArrowUp']||keys['w'])p.dy=-1; if(keys['ArrowDown']||keys['s'])p.dy=1; if(p.dx!==0&&p.dy!==0){p.dx*=Math.SQRT1_2;p.dy*=Math.SQRT1_2}}
+
+    function startGame(){resetGame(); if(running) return; running=true; lastTime=performance.now(); requestAnimationFrame(loop);}
+    function stopGame(dead=false,levelClear=false){running=false; if(dead)showGameOver(); if(levelClear)showLevelClear();}
+
+    function showGameOver(){document.getElementById('gameOverCard').style.display='block';}
+    function hideGameOver(){document.getElementById('gameOverCard').style.display='none';}
+    function showLevelClear(){document.getElementById('levelClearCard').style.display='block';}
+    function hideLevelClear(){document.getElementById('levelClearCard').style.display='none';}
+
+    document.getElementById('retryBtn').addEventListener('click',()=>{startGame();});
+    document.getElementById('nextLevelBtn').addEventListener('click',()=>{currentLevel++; if(currentLevel>2){alert('Tebrikler, tüm bölümleri geçtiniz!'); currentLevel=1;} startGame();});
+
+    startGame();
+
+    document.getElementById('downloadBtn').addEventListener('click',()=>{
+      alert('İndirilebilir sürümde de bölümler olacak.');
+    });
+  </script>
+</body>
+</html>
+
+
